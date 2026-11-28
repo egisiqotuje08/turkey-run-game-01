@@ -49,6 +49,7 @@ export function createWorld(random) {
     squash: 0,
     lift: 0,
     blocked: false,
+    held: false,
   };
 
   const state = {
@@ -162,6 +163,14 @@ export function createWorld(random) {
       state.lives = 0;
       state.over = true;
       state.escaped = false;
+      // Caught by the farmer: he is holding the bird on the closing screen.
+      player.held = cause === 'farmer';
+      player.hide = false;
+      player.h = PLAYER.height;
+      player.vx = 0;
+      player.vy = 0;
+      player.onGround = true;
+      player.y = FIELD.groundY - PLAYER.height;
       recomputeScore();
       return EV_HIT | EV_CAUGHT;
     }
@@ -312,6 +321,7 @@ export function createWorld(random) {
     state.farmer.lift = farmerLift();
     if (!harmless) {
       if (farmerEvent === 'spotted') {
+        // He just picked the trail back up: flash the alert and sound it.
         state.spotted = true;
         events |= EV_SPOTTED;
       }
@@ -319,7 +329,11 @@ export function createWorld(random) {
         const before = state.lives;
         events |= hurt('farmer');
         if (state.lives < before) {
-          farmer.knockedBack();
+          // The last grab holds: on the closing screen he is still holding the
+          // turkey, so the end card can show the catch itself. Earlier grabs
+          // knock him back for a fair second chance.
+          if (state.over) farmer.grab(player);
+          else farmer.knockedBack();
           events |= EV_GRAB;
         }
       }
@@ -341,6 +355,11 @@ export function createWorld(random) {
     }
 
     if (state.bannerClock > 0) state.bannerClock = Math.max(0, state.bannerClock - dt);
+    // The alert is a live readout, not a sticky label: it lights only while he
+    // actually has eyes on the turkey and is close enough to matter, and it
+    // breaks the instant he loses the trail (a crouch in cover, a clean gap).
+    const chaseGap = player.x - (farmer.state.x + farmer.state.w);
+    state.spotted = !harmless && farmer.state.visible && chaseGap < 430;
     recomputeScore();
     return events;
   }

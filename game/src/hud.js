@@ -1,7 +1,7 @@
 // Canvas text: the live HUD (score, metres, lives, stage, dash and hide
 // prompts), banner callouts, and the title / paused / end panels. Buttons are
 // drawn here too so the mouse can click the same actions as the keyboard.
-import { FIELD, FONT, LIVES, PALETTE, STAGES, WORLD_END } from './config.js';
+import { FIELD, FONT, LIVES, PALETTE, PLAYER, STAGES, WORLD_END } from './config.js';
 
 export const SCREEN_TITLE = 'title';
 export const SCREEN_PLAY = 'play';
@@ -9,7 +9,7 @@ export const SCREEN_PAUSED = 'paused';
 export const SCREEN_OVER = 'over';
 
 export const BUTTON_START = { x: 640, y: 512, w: 280, h: 62, label: 'START RUN' };
-export const BUTTON_AGAIN = { x: 640, y: 560, w: 320, h: 60, label: 'RUN AGAIN' };
+export const BUTTON_AGAIN = { x: 640, y: 528, w: 320, h: 60, label: 'RUN AGAIN' };
 export const BUTTON_RESUME = { x: 640, y: 468, w: 280, h: 58, label: 'RESUME' };
 
 export function buttonAt(button, point) {
@@ -24,9 +24,9 @@ function text(ctx, value, x, y, size, color, align = 'left', weight = 'bold') {
   ctx.fillText(value, x, y);
 }
 
-function panel(ctx, x, y, w, h) {
+function panel(ctx, x, y, w, h, alpha = 0.80) {
   ctx.save();
-  ctx.fillStyle = 'rgba(20,14,20,0.80)';
+  ctx.fillStyle = `rgba(20,14,20,${alpha})`;
   ctx.fillRect(x, y, w, h);
   ctx.strokeStyle = 'rgba(242,199,76,0.65)';
   ctx.lineWidth = 3;
@@ -36,6 +36,41 @@ function panel(ctx, x, y, w, h) {
     ctx.fillRect(cx - 5, cy - 2, 10, 4);
     ctx.fillRect(cx - 2, cy - 5, 4, 10);
   }
+  ctx.restore();
+}
+
+/** A rounded box, for the small HUD pills that sit on top of the scene. */
+function pill(ctx, x, y, w, h, fill, stroke) {
+  const r = h / 2;
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arc(x + w - r, y + r, r, -Math.PI / 2, Math.PI / 2);
+  ctx.lineTo(x + r, y + h);
+  ctx.arc(x + r, y + r, r, Math.PI / 2, -Math.PI / 2);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+  }
+}
+
+/** A little corn cob icon, the same yellow the collectibles use. */
+function drawCornPip(ctx, x, y, r) {
+  ctx.save();
+  ctx.fillStyle = '#7fae4a';
+  ctx.beginPath();
+  ctx.ellipse(x + r * 1.5, y - r * 0.1, r * 1.1, r * 0.5, 0.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = PALETTE.corn;
+  ctx.beginPath();
+  ctx.ellipse(x, y, r * 0.62, r, 0.22, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(120,74,20,0.45)';
+  for (let i = 0; i < 3; i += 1) ctx.fillRect(x - r * 0.3, y - r * 0.5 + i * r * 0.45, r * 0.6, 1.6);
   ctx.restore();
 }
 
@@ -61,6 +96,11 @@ export function drawHud(ctx, state, metres, seed) {
 
   text(ctx, 'SCORE', 28, 29, 16, PALETTE.muted);
   text(ctx, String(state.score).padStart(5, '0'), 28, 66, 34, PALETTE.cream);
+
+  // corn eaten: a cob and its count, so the collectible reads in the HUD too
+  drawCornPip(ctx, 176, 58, 9);
+  text(ctx, 'CORN', 194, 29, 16, PALETTE.muted);
+  text(ctx, String(state.cornCount), 194, 66, 30, PALETTE.corn);
 
   text(ctx, 'TRAVELLED', 400, 29, 16, PALETTE.muted);
   text(ctx, `${metres} m`, 400, 66, 34, PALETTE.cream);
@@ -100,18 +140,41 @@ export function drawHud(ctx, state, metres, seed) {
     text(ctx, STAGES[i].name.toUpperCase(), at(mid), 112, 11, i === state.stage ? PALETTE.corn : 'rgba(255,243,214,0.42)', 'center', 'normal');
   }
 
-  // dash cooldown pip and hide hint
+  // dash readiness: a dark pill, a label that always fits, and a meter that
+  // reads at a glance — pinned clear of the left edge so nothing clips.
   const cd = state.player.dashCooldown;
-  text(ctx, cd <= 0 ? 'DASH READY (Shift)' : 'DASH...', 28, 140, 16, cd <= 0 ? PALETTE.good : PALETTE.muted);
-  if (state.player.hide) text(ctx, 'HIDDEN', 1252, 140, 17, PALETTE.good, 'right');
-  else text(ctx, 'S = HIDE', 1252, 140, 16, PALETTE.muted, 'right');
-  if (state.spotted) {
-    ctx.save();
-    ctx.globalAlpha = 0.7 + Math.sin(state.time * 16) * 0.3;
-    text(ctx, 'FARMER SPOTTED YOU!', FIELD.width / 2, 164, 22, '#ff9c6d', 'center');
-    ctx.restore();
-  }
+  const ready = cd <= 0;
+  const ratio = ready ? 1 : 1 - cd / PLAYER.dashCooldown;
+  pill(ctx, 28, 118, 168, 42, 'rgba(16,11,18,0.86)', 'rgba(242,199,76,0.5)');
+  text(ctx, ready ? 'DASH READY' : 'DASH', 46, 145, 17, ready ? PALETTE.good : PALETTE.muted);
+  ctx.fillStyle = 'rgba(255,255,255,0.16)';
+  ctx.fillRect(46, 151, 132, 6);
+  ctx.fillStyle = ready ? PALETTE.good : '#e0a94a';
+  ctx.fillRect(46, 151, 132 * ratio, 6);
+  if (state.player.hide) text(ctx, 'HIDDEN', 1252, 142, 17, PALETTE.good, 'right');
+  else text(ctx, 'S = HIDE', 1252, 142, 16, PALETTE.muted, 'right');
   text(ctx, `seed ${seed}`, 1252, 24, 13, 'rgba(255,243,214,0.45)', 'right', 'normal');
+  ctx.restore();
+}
+
+/**
+ * The farmer's alert lives at the top of the playfield, fully inside its own
+ * dark pill with a pulsing ring and a ! badge. drawHud paints no stage banner,
+ * so this never sits under one.
+ */
+export function drawAlert(ctx, state) {
+  if (!state.spotted || state.over) return;
+  const pulse = 0.7 + Math.sin(state.time * 16) * 0.3;
+  ctx.save();
+  ctx.globalAlpha = pulse;
+  pill(ctx, 444, 144, 392, 40, 'rgba(52,15,20,0.9)', 'rgba(255,120,90,0.9)');
+  ctx.strokeStyle = '#ffb07a';
+  ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.arc(472, 164, 13 + Math.sin(state.time * 12) * 2, 0, Math.PI * 2);
+  ctx.stroke();
+  text(ctx, '!', 472, 171, 21, '#ffd166', 'center');
+  text(ctx, 'FARMER SPOTTED YOU!', 662, 171, 22, '#ff9c6d', 'center');
   ctx.restore();
 }
 
@@ -130,22 +193,23 @@ export function drawBanner(ctx, state) {
 /** Title screen: the pitch, the controls, the goal and a start button. */
 export function drawTitle(ctx, best, seed) {
   ctx.save();
-  ctx.fillStyle = 'rgba(24,15,21,0.58)';
+  ctx.fillStyle = 'rgba(24,15,21,0.38)';
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-  panel(ctx, 255, 74, 770, 564);
+  panel(ctx, 255, 74, 770, 564, 0.70);
 
   // title built from text, with a warm drop shadow
   ctx.save();
   ctx.shadowColor = 'rgba(0,0,0,0.55)';
   ctx.shadowBlur = 12;
   ctx.shadowOffsetY = 5;
-  text(ctx, 'GOBBLE GAP', 640, 172, 76, '#f6cb6d', 'center');
+  text(ctx, 'GOBBLE GAP', 640, 158, 76, '#f6cb6d', 'center');
   ctx.restore();
-  text(ctx, 'A Thanksgiving escape', 640, 206, 22, '#e9bb8b', 'center', 'normal');
+  text(ctx, 'A Thanksgiving escape', 640, 190, 22, '#e9bb8b', 'center', 'normal');
 
-  // a little drawn turkey head as the title emblem
+  // the turkey head emblem, scaled up so it reads as the game's mascot
   ctx.save();
-  ctx.translate(640, 268);
+  ctx.translate(640, 288);
+  ctx.scale(1.55, 1.55);
   ctx.fillStyle = PALETTE.turkeyBrown;
   ctx.beginPath();
   ctx.ellipse(0, 0, 30, 24, 0, 0, Math.PI * 2);
@@ -204,9 +268,9 @@ export function drawPaused(ctx, best) {
 export function drawEnd(ctx, state, best, metres, seed) {
   const won = state.escaped;
   ctx.save();
-  ctx.fillStyle = won ? 'rgba(18,34,22,0.66)' : 'rgba(38,14,18,0.72)';
+  ctx.fillStyle = won ? 'rgba(18,34,22,0.45)' : 'rgba(38,14,18,0.45)';
   ctx.fillRect(0, 0, FIELD.width, FIELD.height);
-  panel(ctx, 300, 108, 680, 516);
+  panel(ctx, 300, 96, 680, 552, 0.66);
   text(ctx, won ? 'ESCAPED!' : 'CAUGHT!', 640, 208, 72, won ? '#b6e57f' : '#ff8d6c', 'center');
   if (won) {
     text(ctx, 'You made it through the forest gate. Dinner is off.', 640, 252, 21, PALETTE.cream, 'center', 'normal');
@@ -223,7 +287,9 @@ export function drawEnd(ctx, state, best, metres, seed) {
   text(ctx, `${metres} m travelled     •     ${state.cornCount} corn eaten`, 640, 408, 19, PALETTE.corn, 'center', 'normal');
   text(ctx, `Best ${String(best).padStart(5, '0')}${state.score >= best && state.score > 0 ? '  ← NEW!' : ''}`, 640, 444, 19, PALETTE.good, 'center', 'normal');
   button(ctx, BUTTON_AGAIN);
-  text(ctx, 'Press R or click to run again    •    seed ' + seed, 640, 578, 16, PALETTE.muted, 'center', 'normal');
+  // The restart hint sits below the button, never behind it: it has to be
+  // readable at a glance in a still.
+  text(ctx, `Press R or click to run again    •    seed ${seed}`, 640, 594, 16, PALETTE.muted, 'center', 'normal');
   ctx.restore();
 }
 

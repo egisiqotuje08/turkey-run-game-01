@@ -33,6 +33,8 @@ export function createFarmer() {
     armSwing: 0,
     angry: 0,
     lift: 0,
+    visible: false,
+    grabbing: false,
   };
 
   function reset() {
@@ -47,6 +49,8 @@ export function createFarmer() {
     state.armSwing = 0;
     state.angry = 0;
     state.lift = 0;
+    state.visible = false;
+    state.grabbing = false;
   }
 
   /** The gap between the farmer's hands and the turkey's tail, in world pixels. */
@@ -109,9 +113,28 @@ export function createFarmer() {
     state.y = FIELD.groundY - FARMER.height - state.lift;
     state.armSwing += dt * (3 + state.speed * 0.022);
 
+    // Whether he has eyes on the turkey this instant. Hiding drops his sight
+    // range, so crouching really does break the lock — the alert is a readout
+    // of that, not decoration.
+    state.visible = sees;
+
     if (wasSearching && state.mode !== MODE_SEARCH) event = 'spotted';
     if (gap < GRAB_GAP && turkey.invuln <= 0 && grace <= 0) event = 'caught';
     return event;
+  }
+
+  /**
+   * The final catch: he closes the last hand's width and holds on. The end
+   * screen can then show a farmer with a turkey in his arms instead of two
+   * figures standing apart.
+   */
+  function grab(turkey) {
+    state.x = turkey.x - state.w - 6;
+    state.grabbing = true;
+    state.mode = MODE_CHASE;
+    state.facing = 1;
+    state.speed = 0;
+    state.angry = 1;
   }
 
   /** After a grab he stumbles back, giving the player a fair second chance. */
@@ -124,5 +147,5 @@ export function createFarmer() {
     state.searchClock = 0;
   }
 
-  return { state, reset, step, gapTo, knockedBack };
+  return { state, reset, step, gapTo, knockedBack, grab };
 }

@@ -6,7 +6,7 @@ import { drawBackdrop } from './scenery.js';
 import { drawObstacle, drawCorn, drawTurkey, drawFarmer } from './sprites.js';
 import {
   SCREEN_TITLE, SCREEN_PLAY, SCREEN_PAUSED, SCREEN_OVER,
-  drawHud, drawBanner, drawTitle, drawPaused, drawEnd,
+  drawHud, drawAlert, drawBanner, drawTitle, drawPaused, drawEnd,
 } from './hud.js';
 
 export { SCREEN_TITLE, SCREEN_PLAY, SCREEN_PAUSED, SCREEN_OVER };
@@ -117,8 +117,12 @@ export function createRenderer(canvas) {
       drawTitle(ctx, visuals.best, visuals.seed);
     } else {
       drawHud(ctx, state, visuals.metres, visuals.seed);
-      if (screen === SCREEN_PLAY) drawBanner(ctx, state);
-      else if (screen === SCREEN_PAUSED) drawPaused(ctx, visuals.best);
+      if (screen === SCREEN_PLAY) {
+        // The banner is a mid-field card; the alert is painted after it so the
+        // warning can never end up underneath the stage card.
+        drawBanner(ctx, state);
+        drawAlert(ctx, state);
+      } else if (screen === SCREEN_PAUSED) drawPaused(ctx, visuals.best);
       else if (screen === SCREEN_OVER) drawEnd(ctx, state, visuals.best, visuals.metres, visuals.seed);
     }
     ctx.restore();
